@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vigilancia Estratégica – CEPLAN</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23191919'/><path d='M5 24C14 23 20 18 24 11l-4-1 8-4 0 9-2-3C21 20 14 25 5 26z' fill='%23e30613'/></svg>">
+<link rel="stylesheet" href="lib/leaflet.css">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<header>
+  <img class="logo" src="lib/ceplan.png" alt="CEPLAN, Centro Nacional de Planeamiento Estratégico">
+  <div class="titulo"><h1>Vigilancia Estratégica – CEPLAN</h1><p>Señales, riesgos y tendencias del Perú con fuentes oficiales</p></div>
+  <div class="acciones">
+    <span id="actualizado" title="Se actualiza solo. En la pestaña Fuentes está cuándo respondió cada entidad.">Cargando datos…</span>
+    <button id="btn-ubicacion" type="button" class="principal">Usar mi ubicación</button>
+  </div>
+</header>
+
+<div class="pestanas" role="tablist" aria-label="Secciones">
+  <button role="tab" id="tab-resumen" aria-controls="resumen">Resumen</button>
+  <button role="tab" id="tab-avisos" aria-controls="avisos">Avisos</button>
+  <button role="tab" id="tab-mapa" aria-controls="mapa">Mapa y mi zona</button>
+  <button role="tab" id="tab-nino" aria-controls="nino">El Niño</button>
+  <button role="tab" id="tab-sismos" aria-controls="sismos">Sismos y volcanes</button>
+  <button role="tab" id="tab-economia" aria-controls="economia">Economía</button>
+  <button role="tab" id="tab-sociedad" aria-controls="sociedad">Sociedad</button>
+  <button role="tab" id="tab-noticias" aria-controls="noticias">Noticias</button>
+  <button role="tab" id="tab-fuentes" aria-controls="fuentes">Fuentes</button>
+</div>
+<div class="pedn" id="pedn" role="note" aria-label="Vínculo con el PEDN al 2050"></div>
+
+<main>
+  <div id="aviso-general" class="aviso" role="alert" hidden></div>
+
+  <section role="tabpanel" id="resumen" aria-labelledby="tab-resumen" hidden>
+    <p class="lectura" id="resumen-lectura"></p>
+    <div id="lista-senales" class="senales"></div>
+    <div class="fila3">
+      <figure class="tarjeta" id="r-nino"></figure>
+      <figure class="tarjeta" id="r-inflacion"></figure>
+      <div class="tarjeta columna">
+        <div class="cab"><h3>Lo último de las entidades</h3><button class="enlace" type="button" data-ir="noticias">Ver todas</button></div>
+        <ul id="r-noticias" class="titulares"></ul>
+      </div>
+    </div>
+  </section>
+
+  <section role="tabpanel" id="avisos" aria-labelledby="tab-avisos" hidden>
+    <p class="lectura" id="avisos-lectura"></p>
+    <div class="avisos-rejilla">
+      <div class="tarjeta columna">
+        <div><div class="cab"><h3>Avisos meteorológicos</h3><button class="enlace" type="button" data-completa="avisos-lista" hidden></button></div><p class="sub"><a href="https://observatorio.senamhi.gob.pe/avisos/avisos-meteorologicos" target="_blank" rel="noopener">SENAMHI</a>. Vigentes y próximos.</p></div>
+        <ul id="avisos-lista" class="crece"></ul>
+      </div>
+      <div class="tarjeta columna">
+        <div><h3>Lluvias y quebradas, 24 horas</h3><p class="sub" id="avisos-dep-nota"></p></div>
+        <div id="avisos-dep" class="crece"></div>
+      </div>
+      <div class="tarjeta columna">
+        <div><div class="cab"><h3>Ríos en aviso</h3><button class="enlace" type="button" data-completa="avisos-rios" hidden></button></div><p class="sub"><a href="https://observatorio.senamhi.gob.pe/avisos/avisos-hidrologicos" target="_blank" rel="noopener">SENAMHI</a>. Haz clic en un río para verlo en el mapa.</p></div>
+        <ul id="avisos-rios" class="crece"></ul>
+      </div>
+    </div>
+  </section>
+
+  <section role="tabpanel" id="mapa" aria-labelledby="tab-mapa" hidden>
+    <div class="mapa-rejilla">
+      <div class="tarjeta mapa-caja">
+        <div class="controles">
+          <label>Capa <select id="sel-capa"></select></label>
+          <label>Sismos
+            <select id="sel-periodo">
+              <option value="3">Últimos 3 días</option>
+              <option value="30" selected>Últimos 30 días</option><option value="365">Últimos 12 meses</option>
+            </select>
+          </label>
+          <label>Magnitud mínima <select class="sel-mag"></select></label>
+        </div>
+        <div class="lienzo-mapa">
+          <div id="lienzo" aria-label="Mapa del Perú"></div>
+          <div class="leyenda">
+            <div class="puntos" id="marcas"></div>
+            <p id="capa-nota"></p>
+            <div id="capa-leyenda"></div>
+          </div>
+        </div>
+      </div>
+      <aside class="tarjeta columna zona">
+        <form id="form-buscar" role="search">
+          <label class="oculto" for="buscar-lugar">Buscar distrito o provincia</label>
+          <input id="buscar-lugar" type="search" placeholder="Buscar distrito o provincia" autocomplete="off">
+          <button type="submit">Buscar</button>
+          <ul id="resultados-lugar" class="resultados" hidden></ul>
+        </form>
+        <div id="panel-lugar" aria-live="polite"></div>
+      </aside>
+    </div>
+  </section>
+
+  <section role="tabpanel" id="nino" aria-labelledby="tab-nino" hidden>
+    <p class="lectura" id="nino-lectura"></p>
+    <div class="nino-rejilla">
+      <figure class="tarjeta" id="g-nino12"></figure>
+      <figure class="tarjeta" id="g-icen"></figure>
+      <div class="tarjeta columna" id="trimestre"></div>
+      <figure class="tarjeta" id="g-nino34"></figure>
+      <figure class="tarjeta" id="g-oni"></figure>
+    </div>
+  </section>
+
+  <section role="tabpanel" id="sismos" aria-labelledby="tab-sismos" hidden>
+    <p class="lectura" id="otros-peligros"></p>
+    <div class="fila2">
+      <figure class="tarjeta" id="g-sismos"></figure>
+      <div class="tarjeta columna">
+        <div class="cab"><div><h3>Últimos sismos</h3><p class="sub">IGP. Haz clic en un lugar para verlo en el mapa.</p></div>
+          <label class="sub">Magnitud mínima <select class="sel-mag"></select></label></div>
+        <div class="crece" id="t-sismos"></div>
+      </div>
+    </div>
+  </section>
+
+  <section role="tabpanel" id="economia" aria-labelledby="tab-economia" hidden>
+    <div class="cab"><p class="lectura" id="economia-nota"></p>
+      <div class="segmento" role="group" aria-label="Periodo">
+        <button type="button" data-eco="coyuntura" aria-pressed="true">Coyuntura</button>
+        <button type="button" data-eco="economia" aria-pressed="false">Largo plazo</button>
+      </div></div>
+    <div class="rejilla6" id="g-economia"></div>
+  </section>
+
+  <section role="tabpanel" id="sociedad" aria-labelledby="tab-sociedad" hidden>
+    <p class="lectura">Tendencias sociales que condicionan el largo plazo. Datos anuales del Banco Mundial.</p>
+    <div class="rejilla6" id="g-sociedad"></div>
+  </section>
+
+  <section role="tabpanel" id="noticias" aria-labelledby="tab-noticias" hidden>
+    <div class="filtros">
+      <div id="chips" class="chips" role="group" aria-label="Tema"></div>
+      <select id="sel-fuente" aria-label="Fuente"></select>
+      <input id="txt-noticia" type="search" placeholder="Buscar en titulares" aria-label="Buscar en titulares">
+    </div>
+    <div class="tarjeta columna crece sin-relleno"><ul id="lista-noticias" class="lista-noticias crece"></ul></div>
+    <div class="paginas">
+      <button id="pag-antes" type="button">Más recientes</button>
+      <span id="cuenta-noticias"></span>
+      <button id="pag-despues" type="button">Más antiguas</button>
+    </div>
+  </section>
+
+  <section role="tabpanel" id="fuentes" aria-labelledby="tab-fuentes" hidden>
+    <div class="rejilla-fuentes" id="t-fuentes"></div>
+    <p class="nota-pie">Los colores y niveles son los que asigna cada entidad. Límites distritales y capas del mapa: SENAMHI y NASA.
+      Mapa base: OpenStreetMap. Este tablero resume información pública y no reemplaza los avisos de SENAMHI, IGP, INDECI ni la Marina.
+      <button class="enlace" type="button" id="btn-criterios">Ver el criterio oficial de cada nivel</button>
+      <a href="datos/historial.csv" download>Descargar el registro diario (CSV)</a></p>
+  </section>
+</main>
+
+<dialog id="ventana"><div class="cab"><h3 id="ventana-titulo"></h3><button type="button" id="ventana-cerrar">Cerrar</button></div>
+  <div id="ventana-cuerpo"></div></dialog>
+<div id="globo" class="globo" hidden></div>
+<script src="lib/leaflet.js"></script>
+<script src="graficos.js"></script>
+<script src="pedn.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
