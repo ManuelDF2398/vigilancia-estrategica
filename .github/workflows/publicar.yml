@@ -63,6 +63,7 @@ jobs:
           path: |
             codigo/web/datos/datos.json
             codigo/web/datos/historial.csv
+            codigo/web/datos/observatorio.json
             codigo/web/datos/capas
           key: datos-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: datos-
