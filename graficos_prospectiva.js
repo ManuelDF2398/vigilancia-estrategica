@@ -187,6 +187,20 @@ function pintarFigura(caja) {
     <div class="lienzo-figura">${lienzoFigura(g)}</div>${g.nota ? `<p class="sub" title="${esc(g.nota)}">${esc(g.nota)}</p>` : ""}`;
 }
 
+/* Cuántos gráficos de la ficha solo se ven en el Observatorio. */
+function contarFuera(caja, n, quedan) {
+  caja._fuera = n;
+  if (n) caja.querySelector("[data-observatorio]").textContent = `Ver ${n} ${n > 1 ? "gráficos" : "gráfico"}${quedan ? " más" : ""} en el Observatorio`;
+}
+
+/* La imagen no llegó: se pasa al gráfico que sigue, y ese queda para verlo en el Observatorio. */
+function quitarFigura(caja) {
+  caja._figs.splice(caja._fig, 1);
+  contarFuera(caja, caja._fuera + 1, caja._figs.length);
+  if (caja._figs.length) { caja._fig = Math.min(caja._fig, caja._figs.length - 1); return pintarFigura(caja); }
+  caja.classList.remove("con-figura"); caja.querySelector(".figura").remove(); ajustarTexto(caja);
+}
+
 function ampliarFigura(caja) {
   const g = caja._figs[caja._fig];
   abrirVentana(`${g.numero} ${g.titulo}`.trim(), `<div class="lienzo-figura">${lienzoFigura(g)}</div>${g.nota ? `<p class="sub">${esc(g.nota)}</p>` : ""}`, "figura-grande");

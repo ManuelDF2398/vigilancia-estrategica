@@ -403,12 +403,12 @@ async function pintarFicha(p, l) {
   if (caja.dataset.cod !== clave) return;  // mientras llegaba, se eligió otra
   const texto = caja.querySelector(".texto"), foto = x && !figuras.l.length && (x.img || x.urlimg || f.img);
   if (figuras.l.length) {  // con gráficos no se pone la foto, para que quepan más grandes
-    caja._figs = figuras.l; caja._fig = 0;
+    caja._figs = [...figuras.l]; caja._fig = 0;
     caja.classList.add("con-figura");
     caja.querySelector("[data-completo]").insertAdjacentHTML("afterend", '<figure class="figura"></figure>');
     pintarFigura(caja);
   }
-  if (figuras.fuera) caja.querySelector("[data-observatorio]").textContent = `Ver ${figuras.fuera} ${figuras.fuera > 1 ? "gráficos" : "gráfico"}${figuras.l.length ? " más" : ""} en el Observatorio`;
+  contarFuera(caja, figuras.fuera, figuras.l.length);
   if (!x) { texto.innerHTML = '<p class="sub">El Observatorio no responde en este momento. La ficha completa está en el enlace de abajo.</p>'; return; }
   if (foto) {
     const img = Object.assign(new Image(), { alt: "", loading: "lazy", className: k === "publicaciones" ? "portada" : "foto", onerror() { this.remove(); } });
@@ -563,6 +563,7 @@ function iniciarProspectiva() {
     const i = e.target;
     if (i.tagName !== "IMG") return;
     if (i.closest(".miniatura")) i.remove();
+    else if (i.closest(".detalle .figura")) quitarFigura(i.closest(".detalle"));
     else if (i.closest(".lienzo-figura")) i.replaceWith(Object.assign(document.createElement("p"), { className: "sub", textContent: "Tu navegador no pudo traer esta imagen. Se ve en la página del Observatorio." }));
   }, true);
   // búsqueda en todo el Observatorio
