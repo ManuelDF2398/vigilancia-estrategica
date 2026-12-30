@@ -108,7 +108,7 @@ jobs:
   # ocupa ninguna máquina. Solo lo hace la corrida más reciente, para que nunca haya dos cadenas a la vez.
   siguiente:
     needs: [clave, publicar]
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.clave.outputs.hay == 'si' }}
     runs-on: ubuntu-latest
     environment: espera
     permissions:
