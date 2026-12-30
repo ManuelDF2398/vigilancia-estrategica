@@ -5,8 +5,8 @@ name: Publicar la página
 
 on:
   schedule:
-    # Cada 10 minutos. GitHub puede demorar algunas corridas.
-    - cron: "3-59/10 * * * *"
+    # Solo de respaldo: GitHub se salta muchas de estas horas. Normalmente cada corrida llama a la siguiente (al final).
+    - cron: "41 */3 * * *"
   workflow_dispatch:
   push:
     branches: [main]
@@ -16,10 +16,6 @@ permissions:
   contents: write
   pages: write
   id-token: write
-
-concurrency:
-  group: publicar
-  cancel-in-progress: false
 
 jobs:
   clave:
@@ -38,6 +34,9 @@ jobs:
     if: needs.clave.outputs.hay == 'si' || github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    concurrency:
+      group: publicar
+      cancel-in-progress: false
     environment:
       name: github-pages
       url: ${{ steps.pagina.outputs.page_url }}
@@ -104,3 +103,26 @@ jobs:
           path: ${{ needs.clave.outputs.hay == 'si' && 'codigo/web' || '.' }}
       - id: pagina
         uses: actions/deploy-pages@v5
+
+  # Llama a la siguiente corrida después de la espera fijada en Settings > Environments > «espera» (8 minutos), que no
+  # ocupa ninguna máquina. Solo lo hace la corrida más reciente, para que nunca haya dos cadenas a la vez.
+  siguiente:
+    needs: [clave, publicar]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    environment: espera
+    permissions:
+      actions: write
+    steps:
+      - name: Llamar a la siguiente actualización
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          creada=$(gh run view "$GITHUB_RUN_ID" --json createdAt --jq .createdAt)
+          reciente=$(gh run list --workflow publicar.yml --limit 1 --json databaseId --jq '.[0].databaseId')
+          if [ $(( $(date +%s) - $(date -d "$creada" +%s) )) -lt 300 ]; then
+            echo "::error::El entorno «espera» no tiene su espera de 8 minutos; la cadena se detiene."; exit 1
+          elif [ "$reciente" = "$GITHUB_RUN_ID" ]; then
+            gh workflow run publicar.yml --ref main
+          fi
