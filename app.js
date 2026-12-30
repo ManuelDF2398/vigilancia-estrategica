@@ -773,7 +773,9 @@ function pintarEstado() {
   const l = Object.values(D.estado), fallos = l.filter(e => !e.ok).length;
   // en esta computadora se consulta cada 2 minutos; publicado en otro lugar, según su reloj
   $("actualizado").classList.toggle("viejo", Date.now() - new Date(D.generado) > (LOCAL ? 15 : 60) * 60000);
-  $("actualizado").textContent = `Actualizado ${haceCuanto(D.generado)}` + (fallos ? `. ${fallos} ${fallos === 1 ? "fuente" : "fuentes"} sin responder` : "");
+  const directo = [_sismos && edad(_sismos.hora) < 3 && "sismos", _directo && edad(_directo.hora) < 5 && "avisos"].filter(Boolean).join(" y ");
+  $("actualizado").textContent = (directo ? `${directo[0].toUpperCase()}${directo.slice(1)} en directo. ` : "")
+    + `${directo ? "Lo demás," : "Actualizado"} ${haceCuanto(D.generado)}`.replaceAll(" ", "\u00a0") + (fallos ? `. ${fallos} ${fallos === 1 ? "fuente" : "fuentes"} sin responder` : "");
   const fuentes = l.map(e => `<div class="tarjeta"><a href="${enlaceSeguro(e.url)}" target="_blank" rel="noopener">${esc(e.nombre)}</a>
       <span class="sub">Dato: ${esc(e.dato || "sin datos")}</span>
       <span class="nivel" title="${esc(e.ok ? "" : e.error)}">${icono(e.ok ? "verde" : null)}${e.ok ? `Respondió ${haceCuanto(e.actualizado)}`
@@ -802,20 +804,61 @@ function pintar(antes) {
 
 const leerDatos = () => pedir("datos/datos.json", { cache: "no-cache" });  // si no cambió, el servidor no lo vuelve a enviar
 
-/* SENAMHI no responde a los servidores de GitHub, pero su servicio de avisos sí atiende a los navegadores. Publicada en
-   internet, la página se los pide directamente cuando los datos no los traen al día. Los arma igual que recolectar.py
-   (avisos_senamhi y calcular_senales). */
+/* Publicada en internet, la página recibe datos nuevos cada pocos minutos. Lo más urgente no espera: el navegador se lo
+   pide directamente a la entidad. Son los sismos, cada minuto, y los avisos meteorológicos, cada dos (SENAMHI, además, no
+   responde a los servidores de GitHub). Se arman igual que en recolectar.py: sismos_igp, avisos_senamhi y calcular_senales. */
+const SERVICIO_SISMOS = "https://ide.igp.gob.pe/arcgis/rest/services/monitoreocensis/SismosReportados/MapServer/0/query";
 const SERVICIO_AVISOS = "https://servicios.senamhi.gob.pe/api/risks/weather-warnings";
 const SITIO_AVISOS = "https://observatorio.senamhi.gob.pe/avisos/avisos-meteorologicos";
-let _directo = null, _consultado = 0;
+const edad = iso => (Date.now() - new Date(iso)) / 60000;  // en minutos
+const pedirDirecto = url => pedir(url, { signal: AbortSignal.timeout?.(20000) });
+let _directo = null, _sismos = null;
+const _turnos = {};
+
+async function siToca(clave, minutos, consultar) {  // si falla, se reintenta al minuto y queda lo publicado
+  if (Date.now() < (_turnos[clave] || 0)) return;
+  _turnos[clave] = Date.now() + minutos * 60000 - 5000;
+  try { await consultar(); } catch { _turnos[clave] = Date.now() + 55000; }
+}
+
+async function pedirSismos() {
+  const desde = new Date(Date.now() - 4 * 864e5).toISOString().slice(0, 10);
+  const r = await pedirDirecto(`${SERVICIO_SISMOS}?${new URLSearchParams({ f: "json", where: `fechaevento >= DATE '${desde}'`,
+    outFields: "code,fechaevento,lat,lon,magnitud,prof,ref,int_", returnGeometry: "false" })}`);
+  _sismos = { hora: new Date().toISOString(), lista: r.features.map(({ attributes: a }) => ({
+    codigo: a.code.replace(/\d+$/, n => n.padStart(4, "0")), fecha: new Date(a.fechaevento - 5 * 36e5).toISOString().slice(0, 19) + "-05:00",
+    lat: a.lat, lon: a.lon, mag: a.magnitud, prof: a.prof, ref: a.ref || "", intensidad: a.int_ || "" })) };
+}
+
+/* Solo agrega los sismos que faltan: en los que ya están vale lo publicado, que recoge las correcciones del IGP. */
+function completarSismos(d) {
+  const e = d.estado.sismos, l = d.bloques.sismos;
+  if (!_sismos || !e || !l) return;
+  const nuevos = _sismos.lista.filter(s => !l.some(x => x.codigo === s.codigo));
+  if (nuevos.length) d.bloques.sismos = [...nuevos, ...l].sort((a, b) => b.fecha.localeCompare(a.fecha));
+  if (!e.ok || new Date(_sismos.hora) > new Date(e.actualizado)) {
+    const { fecha } = d.bloques.sismos[0];
+    d.estado.sismos = { ...e, ok: true, actualizado: _sismos.hora, dato: `${dia(fecha)} ${fecha.slice(0, 4)}` };
+  }
+  const recientes = d.bloques.sismos.filter(s => edad(s.fecha) <= 72 * 60);
+  if (!nuevos.length || !recientes.length) return;
+  const m = recientes.reduce((a, b) => b.mag > a.mag ? b : a), color = semaforoIGP(m.mag);
+  const senal = { ir: "sismos", nivel: color, estado: color[0].toUpperCase() + color.slice(1), cifra: `M ${m.mag.toFixed(1)}`,
+    titulo: "Mayor sismo en 72 horas", detalle: `${m.ref}. Reportados: ${recientes.length}.`,
+    criterio: "Semáforo del IGP: verde por debajo de M 4.5, amarillo hasta M 5.9 y rojo desde M 6.0.", fuente: "IGP",
+    url: "https://ultimosismo.igp.gob.pe/ultimo-sismo/sismos-reportados" };
+  const i = d.senales.findIndex(s => s.titulo === senal.titulo);
+  const puesto = i >= 0 ? i : d.senales.findIndex(s => s.titulo.startsWith("Volcán") || s.ir === "economia");
+  d.senales.splice(puesto < 0 ? d.senales.length : puesto, i >= 0 ? 1 : 0, senal);
+}
 
 async function pedirAvisos() {
   const hoy = new Date().toLocaleDateString("en-CA", { timeZone: LIMA });
   const fecha = s => `${s.slice(6, 10)}-${s.slice(3, 5)}-${s.slice(0, 2)}`, peso = { rojo: 0, naranja: 1, amarillo: 2 };
-  let actuales = (await pedir(SERVICIO_AVISOS)).data;
+  let actuales = (await pedirDirecto(SERVICIO_AVISOS)).data;
   if (actuales.length < (_directo?.lista.length || 1)) {  // vacía sus tablas unos segundos cuando las renueva
     await new Promise(r => setTimeout(r, 5000));
-    actuales = (await pedir(SERVICIO_AVISOS)).data;
+    actuales = (await pedirDirecto(SERVICIO_AVISOS)).data;
   }
   const lista = actuales.filter(a => ["Vigente", "Emitido"].includes(a.status)).map(a => {
     const t = a.title.trim().toLowerCase();
@@ -828,7 +871,7 @@ async function pedirAvisos() {
   if (!anios) {
     const cuentas = await Promise.all(Array.from({ length: hoy.slice(0, 4) - 2020 }, async (_, i) => {
       const anio = 2021 + i, niveles = {}, cuenta = {};
-      for (const a of [...(await pedir(`${SERVICIO_AVISOS}/history?year=${anio}`)).data, ...actuales])
+      for (const a of [...(await pedirDirecto(`${SERVICIO_AVISOS}/history?year=${anio}`)).data, ...actuales])
         if (a.year === anio) niveles[a.number] = COLOR[a.level.code];
       for (const n of Object.values(niveles)) cuenta[n] = (cuenta[n] || 0) + 1;
       return [anio, cuenta];
@@ -839,14 +882,9 @@ async function pedirAvisos() {
   _directo = { dia: hoy, hora: new Date().toISOString(), lista, anios };
 }
 
-async function completarAvisos(d) {
-  const e = d.estado.avisos, edad = iso => (Date.now() - new Date(iso)) / 60000;
-  if (LOCAL || !e || e.ok && edad(e.actualizado) < 10) return d;
-  if (Date.now() - _consultado >= 5 * 60000) {
-    _consultado = Date.now();
-    try { await pedirAvisos(); } catch { _consultado -= 4 * 60000; /* reintenta en un minuto; quedan los datos publicados */ }
-  }
-  if (!_directo || edad(_directo.hora) > 1440) return d;
+function completarAvisos(d) {
+  const e = d.estado.avisos;
+  if (!e || !_directo || edad(_directo.hora) > 1440 || e.ok && new Date(e.actualizado) > new Date(_directo.hora)) return;
   const { lista, anios, hora } = _directo, vigentes = lista.filter(a => a.estado === "vigente"), peor = vigentes[0];
   const ultima = lista.map(a => a.emision).sort().pop();
   d.bloques.avisos = { lista, anios };
@@ -858,12 +896,20 @@ async function completarAvisos(d) {
     criterio: "Nivel que asigna SENAMHI a cada aviso: amarillo, naranja o rojo.", fuente: "SENAMHI", url: SITIO_AVISOS };
   const i = d.senales.findIndex(s => s.ir === "avisos"), puesto = i < 0 ? d.senales.findLastIndex(s => s.ir === "nino") + 1 : i;
   d.senales.splice(puesto, i >= 0 && d.senales[i].titulo.includes("meteorológico") ? 1 : 0, senal);
+}
+
+async function completar(d) {
+  if (LOCAL) return d;  // en esta computadora todo se consulta cada 2 minutos
+  await Promise.all([siToca("sismos", 1, pedirSismos), siToca("avisos", 2, pedirAvisos)]);
+  completarSismos(d); completarAvisos(d);
+  d.senales.splice(8);
   return d;
 }
 
 async function refrescar() {
+  if (document.hidden && !LOCAL) return;  // nadie la está mirando; al volver a la pestaña se renueva enseguida
   try {
-    const n = await completarAvisos(await leerDatos());
+    const n = await completar(await leerDatos());
     if (n.generado > D.generado || !LOCAL && n.generado === D.generado) { const antes = D; D = n; pintar(antes); }
   } catch { /* se mantiene lo que hay, y la cabecera dice de cuándo es */ }
   pintarEstado();
@@ -886,7 +932,7 @@ async function arrancar() {
   iniciarPestanas(); iniciarMagnitud(); iniciarUbicador(); iniciarNoticias(); panelInicial();
   pintarEstado(); pintar();
   abrirPestana(location.hash.slice(1));
-  if (!LOCAL) refrescar();  // para los avisos que se piden directamente a SENAMHI
+  if (!LOCAL) refrescar();  // para lo que se pide directamente a cada entidad
   setInterval(refrescar, LOCAL ? 10000 : 60000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) refrescar(); });
 }

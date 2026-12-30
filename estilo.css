@@ -27,7 +27,7 @@ a { color: var(--rojo-osc); }
 /* cabecera */
 header { display: flex; align-items: center; gap: 18px; background: var(--sup); padding: 8px 22px; }
 .logo { height: 50px; width: auto; display: block; }
-.titulo { border-left: 1px solid var(--borde); padding-left: 18px; }
+.titulo { flex-shrink: 0; border-left: 1px solid var(--borde); padding-left: 18px; }
 .titulo p { color: var(--tinta2); font-size: 13px; }
 .prueba { display: inline-block; margin-left: 6px; padding: 1px 9px; border: 1px solid var(--rojo); border-radius: 99px; color: var(--rojo-osc); font: 600 12px/1.45 "Segoe UI", sans-serif; vertical-align: 3px; white-space: nowrap; }
 .prueba[hidden] { display: none; }
