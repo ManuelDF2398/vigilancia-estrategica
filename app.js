@@ -1,15 +1,14 @@
-/* Vigilancia Estratégica – CEPLAN. Lee datos/datos.json (lo genera recolectar.py) y consulta en directo
+/* Vigilancia y Prospectiva Estratégica – CEPLAN. Lee datos/datos.json (lo genera recolectar.py) y consulta en directo
    las capas de mapa de SENAMHI y NASA, y la lluvia reciente del lugar elegido. */
 "use strict";
 
 const $ = id => document.getElementById(id);
 const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "set", "oct", "nov", "dic"];
 const LIMA = "America/Lima";
-const fechaHora = iso => new Date(iso).toLocaleString("es-PE",
-  { timeZone: LIMA, day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
-const fechaDia = iso => new Date(iso).toLocaleDateString("es-PE", { timeZone: LIMA, day: "2-digit", month: "short" });
 const hora = iso => new Date(iso).toLocaleTimeString("es-PE", { timeZone: LIMA, hour: "2-digit", minute: "2-digit" });
 const dia = f => `${+f.slice(8, 10)} ${MESES[f.slice(5, 7) - 1]}`;  // para fechas sin hora: "2026-12-29"
+const fechaDia = iso => dia(new Date(iso).toLocaleDateString("en-CA", { timeZone: LIMA }));
+const fechaHora = iso => `${fechaDia(iso)}, ${hora(iso)}`;
 const enlaceSeguro = u => /^https?:\/\//.test(u || "") ? esc(u) : "#";
 const sinTildes = s => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
 const pedir = async (url, op) => {
@@ -33,25 +32,6 @@ const icono = n => `<svg viewBox="0 0 16 16" aria-hidden="true">${FORMAS[n] || F
 const etiqueta = (nivel, texto) => `<span class="nivel">${icono(nivel)}${esc(texto)}</span>`;
 const ficha = (n, titulo) => `<span class="nv n${n || 0}" title="${esc(titulo)}">${n || "–"}</span>`;
 
-/* ------------------------------------------------------------ resumen */
-function pintarResumen() {
-  const con = c => D.senales.filter(s => s.nivel === c).length;
-  const cuenta = ["rojo", "naranja", "amarillo"].filter(con).map((c, i) => `${con(c)} en ${i ? "" : "nivel "}${c}`);
-  $("resumen-lectura").innerHTML = `Señales que vigilar hoy, ${dia(D.generado)}: ` + (cuenta.length
-    ? `<b>${new Intl.ListFormat("es").format(cuenta)}</b>, según la entidad que las publica.` : "ninguna en nivel de alerta.");
-  $("lista-senales").innerHTML = D.senales.map(s => `<article class="tarjeta senal">
-      <div class="cab">${etiqueta(s.nivel, s.estado)}
-        <button class="enlace" type="button" data-ir="${esc(s.ir)}" aria-label="Ver más: ${esc(s.titulo)}">Ver más</button></div>
-      <div class="dato-senal"><div class="cifra">${esc(s.cifra)}</div><h3>${esc(s.titulo)}</h3></div>
-      <p>${esc(s.detalle)} <a href="${enlaceSeguro(s.url)}" target="_blank" rel="noopener">${esc(s.fuente)}</a>${VINCULOS[s.ir] ? ` <button class="enlace oe" type="button" data-pedn="${esc(s.ir)}" title="PEDN al 2050: ${esc(PEDN.oe[VINCULOS[s.ir][0][0]][0])}">OE ${VINCULOS[s.ir][0][0]}</button>` : ""}</p>
-    </article>`).join("");
-  if (D.bloques.nino) grafico($("r-nino"), serieNino("nino12"));
-  if (D.bloques.inei) grafico($("r-inflacion"), serieSimple(D.bloques.inei.inflacion));
-  $("r-noticias").innerHTML = D.noticias.filter(n => n.url.includes("www.gob.pe")).slice(0, 8).map(n =>
-    `<li><a href="${enlaceSeguro(n.url)}" target="_blank" rel="noopener">${esc(n.titulo)}</a><span class="sub">${esc(n.fuente)}, ${fechaHora(n.fecha)}</span></li>`).join("");
-  soloCompletos($("r-noticias"));
-}
-
 const deslizable = () => getComputedStyle(document.querySelector("main")).overflowY === "auto";
 
 /* Oculta los elementos de una lista que no caben completos. Devuelve cuántos ocultó. */
@@ -65,83 +45,7 @@ function soloCompletos(caja) {
   return sobran.length;
 }
 
-/* ------------------------------------------------------------ avisos */
 const periodo = (a, b) => a.slice(0, 7) === b.slice(0, 7) ? `del ${+a.slice(8)} al ${dia(b)}` : `del ${dia(a)} al ${dia(b)}`;
-
-function pintarAvisos() {
-  const a = D.bloques.avisos, z = D.bloques.zonas, r = D.bloques.rios;
-  // si SENAMHI no confirmó el dato a tiempo, se dice; no se deja lo anterior como si siguiera vigente
-  const falta = k => `SENAMHI no entrega este dato por ahora. Último: ${esc(D.estado[k]?.dato || "ninguno")}.`;
-  if (!a) { $("avisos-lectura").textContent = ""; $("avisos-lista").innerHTML = `<li class="sub">${falta("avisos")}</li>`; }
-  if (!z) { $("avisos-dep-nota").textContent = falta("zonas"); $("avisos-dep").innerHTML = ""; }
-  if (!r) $("avisos-rios").innerHTML = `<li class="sub">${falta("rios")}</li>`;
-  if (a) {
-    const anios = Object.keys(a.anios), este = anios[anios.length - 1], previo = anios[anios.length - 2];
-    const total = x => Object.values(a.anios[x]).reduce((s, v) => s + v, 0);
-    $("avisos-lectura").innerHTML = `En ${este === D.generado.slice(0, 4) ? "lo que va de " : ""}${este}, SENAMHI emitió <b>${nf(total(este))} ${total(este) === 1 ? "aviso meteorológico" : "avisos meteorológicos"}</b>, ${nf(a.anios[este].rojo || 0)} de nivel rojo.
-      En todo ${previo} fueron ${nf(total(previo))}, con ${nf(a.anios[previo].rojo || 0)} rojos. <button class="enlace" type="button" id="btn-anios">Ver por año</button>`;
-    $("btn-anios").onclick = () => abrirVentana("Avisos meteorológicos de SENAMHI por año", `<table>
-      <tr><th>Año</th><th class="num">Amarillo</th><th class="num">Naranja</th><th class="num">Rojo</th><th class="num">Total</th></tr>
-      ${[...anios].reverse().map(x => `<tr><td>${esc(x)}</td>${["amarillo", "naranja", "rojo"].map(n => `<td class="num">${nf(a.anios[x][n] || 0)}</td>`).join("")}<td class="num"><b>${nf(total(x))}</b></td></tr>`).join("")}</table>`);
-    $("avisos-lista").innerHTML = a.lista.map(x => `<li class="aviso-item">${etiqueta(x.nivel, x.nivel[0].toUpperCase() + x.nivel.slice(1))}
-      <div><a href="${enlaceSeguro(x.url)}" target="_blank" rel="noopener">${esc(x.titulo)}</a>
-      <span class="sub">Aviso ${x.numero}. ${x.estado === "vigente" ? "Vigente" : "Rige"} ${periodo(x.inicio, x.fin)}</span></div></li>`).join("")
-      || '<li class="sub">SENAMHI no tiene avisos meteorológicos en curso.</li>';
-  }
-  if (z) {
-    /* Nivel más alto de un departamento y cuántos de sus distritos lo tienen. */
-    const maximo = (niveles, i) => {
-      const l = Object.entries(niveles).filter(([u]) => +u.slice(0, 2) === i + 1).map(([, n]) => n), nivel = Math.max(0, ...l);
-      return { nivel, cuenta: l.filter(n => n === nivel).length };
-    };
-    const deps = DEPARTAMENTOS.map((dep, i) => ({ dep, ll: maximo(z.lluvia, i), q: maximo(z.quebradas, i) }))
-      .sort((x, y) => y.ll.nivel - x.ll.nivel || y.q.nivel - x.q.nivel || y.ll.cuenta - x.ll.cuenta || x.dep.localeCompare(y.dep));
-    const celda = (que, { nivel, cuenta }) => `<td>${ficha(nivel, nivel ? `${que}: nivel ${nivel} en ${cuenta} ${cuenta === 1 ? "distrito" : "distritos"}` : `${que}: sin aviso`)}</td>`;
-    $("avisos-dep-nota").innerHTML = `${aFuente("SENAMHI", D.estado.zonas.url)}, ${dia(z.fecha)}. Nivel más alto: ${[2, 3, 4].map(n => `${ficha(n, "")} ${COLOR[n]}`).join(" ")}`;
-    const medio = Math.ceil(deps.length / 2);
-    $("avisos-dep").innerHTML = [deps.slice(0, medio), deps.slice(medio)].map(l => `<table><tr><th>Departamento</th><th>Lluvia</th><th title="Activación de quebradas (huaicos)">Quebrada</th></tr>
-      ${l.map(x => `<tr data-dep="${esc(x.dep)}"><td><button class="enlace" type="button">${esc(x.dep)}</button></td>
-        ${celda("Lluvia", x.ll)}${celda("Quebradas", x.q)}</tr>`).join("")}</table>`).join("");
-    $("avisos-dep").onclick = e => { const f = e.target.closest("tr[data-dep]"); if (f) fichaDepartamento(f.dataset.dep); };
-  }
-  if (r) {
-    $("avisos-rios").innerHTML = r.map(x => `<li class="aviso-item rio">${etiqueta(x.nivel, x.nivel[0].toUpperCase() + x.nivel.slice(1))}
-      <div><button class="enlace" type="button" data-i="${esc(x.estacion)}">${x.rio ? "Río " + esc(x.rio) : esc(x.estacion)}</button>
-      <span class="sub">${esc(x.estacion)}, ${esc(x.dep)}. ${fechaHora(x.fecha)}</span></div></li>`).join("")
-      || '<li class="sub">SENAMHI no tiene ríos en aviso.</li>';
-    $("avisos-rios").onclick = e => {
-      const x = r.find(y => y.estacion === e.target.dataset?.i);
-      if (!x) return;
-      abrirPestana("mapa"); $("chk-rios").checked = true; capas.rios.addTo(mapa);
-      mapa.setView([x.lat, x.lon], 9);
-      L.popup().setLatLng([x.lat, x.lon]).setContent(globoRio(x)).openOn(mapa);
-    };
-  }
-  ajustarAvisos();
-}
-
-/* Si la lista no cabe entera, aparece el botón que la abre completa. */
-function ajustarAvisos() {
-  document.querySelectorAll("[data-completa]").forEach(b => {
-    const lista = $(b.dataset.completa);
-    b.hidden = !soloCompletos(lista);
-    b.textContent = `Ver los ${lista.children.length}`;
-    b.onclick = () => {
-      abrirVentana(b.previousElementSibling.textContent, `<ul>${lista.innerHTML.replaceAll("visibility: hidden;", "")}</ul>`);
-      $("ventana-cuerpo").onclick = e => { if (e.target.dataset.i) { $("ventana").close(); [...lista.querySelectorAll("[data-i]")].find(x => x.dataset.i === e.target.dataset.i)?.click(); } };
-    };
-  });
-}
-
-async function fichaDepartamento(dep) {
-  const z = D.bloques.zonas, suyos = (await cargarDistritos()).filter(d => d.dep === dep);
-  const porNivel = niveles => [4, 3, 2].map(n => [n, suyos.filter(d => niveles[d.ubigeo] === n).map(d => d.nombre).sort((a, b) => a.localeCompare(b))])
-    .filter(([, l]) => l.length).map(([n, l]) => `<p>${ficha(n, "")} <b>Nivel ${n}, ${COLOR[n]} (${l.length} de ${suyos.length}).</b> ${esc(l.join(", "))}.</p>`)
-    .join("") || "<p>Ningún distrito en aviso.</p>";
-  abrirVentana(dep, `<h4>Distritos con aviso de lluvias, próximas 24 horas</h4>${porNivel(z.lluvia)}
-    <h4>Distritos con posible activación de quebradas</h4>${porNivel(z.quebradas)}
-    <p class="sub">SENAMHI, ${dia(z.fecha)}. Cada distrito aparece una vez, con su nivel más alto.</p>`);
-}
 
 /* ------------------------------------------------------------ mapa */
 const WMS = "https://idesep.senamhi.gob.pe/geoserver/";
@@ -328,7 +232,7 @@ function iniciarMagnitud() {
     s.onchange = () => {
       magMin = +s.value;
       selectores.forEach(o => { o.value = s.value; });
-      pintarMarcas(); pintarTablaSismos();
+      pintarMarcas(); filtrarSismos();
     };
   });
 }
@@ -458,12 +362,13 @@ async function elegirLugar(lat, lon, acercar) {
     ${aero ? `<div><h3>Clima en el aeropuerto de ${esc(aero.nombre)}</h3>
       <div class="lugar-datos">${[[aero.temp, "°C"], [aero.humedad, "% humedad"], [aero.viento, "km/h viento"]].filter(([v]) => v != null)
         .map(([v, u]) => `<div class="valor">${nf(v)} <small>${u}</small></div>`).join("")}</div>
-      <p class="sub">${aero.tiempo ? esc(aero.tiempo[0].toUpperCase() + aero.tiempo.slice(1)) + ". " : ""}Reporte de las ${hora(aero.hora)}, a ${nf(aero.d)} km de aquí y a ${nf(aero.altitud)} m de altitud.</p></div>` : ""}
+      <p class="sub">${aero.tiempo ? esc(aero.tiempo[0].toUpperCase() + aero.tiempo.slice(1)) + ". " : ""}${hora(aero.hora)}, a ${nf(aero.d)} km de aquí y ${nf(aero.altitud)} m de altitud.</p></div>` : ""}
     <figure id="p-lluvia"><p class="sub">Consultando la lluvia reciente…</p></figure>
     <div><h3>Sismos y focos de calor</h3><ul class="puntos-lista">
       <li>${cuantos(sis30.length, "sismo", "sismos")} en 30 días a menos de 200 km</li>
       ${mayor ? `<li>El mayor en 12 meses: M ${nf(mayor.mag, 1)}, el ${fechaDia(mayor.fecha)}, a ${nf(mayor.d)} km</li>` : ""}
-      <li>${cuantos(focos.length, "foco", "focos")} de calor en 24 horas a menos de 100 km</li></ul></div>`;
+      <li>${cuantos(focos.length, "foco", "focos")} de calor en 24 horas a menos de 100 km</li></ul></div>
+    ${d ? `<div>${enObservatorio(d.ubigeo.slice(0, 2), `${d.dep} en el Observatorio de CEPLAN`)}</div>` : ""}`;
 
   lluviaReciente(lat, lon).then(({ dias, normal }) => {
     if (mio !== turno) return;
@@ -530,111 +435,17 @@ function serieNino(cual) {
     puntos: l.map(x => [`${dia(x.fecha)} ${x.fecha.slice(0, 4)}`, x[cual]]) };
 }
 
-const serieSimple = (s, extra) => {
-  const [cuando, valor] = s.puntos[s.puntos.length - 1];
-  return { tipo: "linea", titulo: s.nombre, ref: s.ref, unidad: s.unidad, dec: s.dec, puntos: s.puntos,
-    cifra: nf(valor, s.dec) + porciento(s.unidad), sub: `${esc(s.unidad)}, ${esc(cuando)}. ${aFuente(s.fuente, s.url)}.`, ...extra };
-};
-
-function rejilla(id, series) {
-  $(id).replaceChildren(...series.map(() => Object.assign(document.createElement("figure"), { className: "tarjeta" })));
-  series.forEach((s, i) => grafico($(id).children[i], s));
-}
-
-/* ------------------------------------------------------------ el niño */
-function pintarNino() {
-  const n = D.bloques.nino, e = D.bloques.enfen, t = D.bloques.trimestre;
-  const o = n && n.oni[n.oni.length - 1];
-  $("nino-lectura").innerHTML = [
-    e && `<b>${esc(e.sistema)}</b>, según el <a href="${enlaceSeguro(e.url)}" target="_blank" rel="noopener">comunicado ENFEN ${esc(e.numero)}</a> del ${dia(e.fecha)}. El Índice Costero El Niño (ICEN) de ${esc(e.mes)} marca <b>${nf(e.valor, 2)} °C, categoría ${esc(e.categoria)}</b>${e.maximo ? `, el valor más alto desde ${e.desde}` : ""}.`,
-    n?.alerta && `La NOAA informa: <a href="${enlaceSeguro(n.url)}" target="_blank" rel="noopener">${esc(n.alerta)}</a>.`
-  ].filter(Boolean).join(" ");
-  if (n) {
-    grafico($("g-nino12"), serieNino("nino12"));
-    grafico($("g-nino34"), serieNino("nino34"));
-    grafico($("g-oni"), { tipo: "linea", titulo: "Índice oceánico (ONI)", cero: true, dec: 2, unidad: "°C", cifra: `${nf(o.valor, 2)} °C`,
-      sub: `Promedio de tres meses, ${esc(o.trimestre)} ${o.anio}. ${aFuente("NOAA", D.estado.nino.url)}.`, ref: { valor: .5, nombre: "El Niño desde 0.5" },
-      puntos: n.oni.map(x => [`${x.trimestre} ${x.anio}`, x.valor]) });
-  }
-  if (e) grafico($("g-icen"), { tipo: "linea", titulo: "Índice Costero El Niño (ICEN)", cero: true, dec: 2, unidad: "°C", cifra: `${nf(e.valor, 2)} °C`,
-    sub: `Mensual, ${esc(e.icen[e.icen.length - 1][0])}. ${aFuente("IGP", "http://met.igp.gob.pe/datos/ICEN.txt")}.`, ref: { valor: e.extraordinaria, nombre: `Extraordinaria: más de ${nf(e.extraordinaria, 1)}` }, puntos: e.icen });
-  if (t) $("trimestre").innerHTML = `<div><h3>Lluvias previstas, ${esc(t.trimestre)}</h3><p class="sub">Probabilidad por sector, en %. ${aFuente("SENAMHI", D.estado.trimestre.url)}, ${dia(t.emision)}.</p></div>
-    <div class="puntos"><span><i class="tramo bajo"></i>Bajo lo normal</span><span><i class="tramo medio"></i>Normal</span><span><i class="tramo alto"></i>Sobre lo normal</span></div>
-    <ul class="crece sectores">${t.sectores.map(s => `<li><span>${esc(s.sector)}</span>
-      <span class="apilada" role="img" aria-label="Bajo lo normal ${s.inferior} %, normal ${s.normal} %, sobre lo normal ${s.superior} %">
-      ${[["bajo", s.inferior], ["medio", s.normal], ["alto", s.superior]].map(([c, v]) => v ? `<i class="tramo ${c}" style="flex:${v}" title="${v} %">${v >= 15 ? v : ""}</i>` : "").join("")}</span></li>`).join("")}</ul>`;
-}
-
-/* ------------------------------------------------------------ sismos y volcanes */
-const caben = (el, alto, minimo) => el.clientHeight > alto * 3 ? Math.floor(el.clientHeight / alto) : minimo;
-
-function pintarTablaSismos() {
-  const caja = $("t-sismos");
-  const l = (D.bloques.sismos || []).filter(s => s.mag >= magMin).slice(0, caben(caja, 34, 12) - 1);
-  caja.innerHTML = `<table><tr><th>Fecha</th><th>Magnitud</th><th class="num">Prof.</th><th>Lugar</th></tr>${l.map((s, i) =>
-    `<tr><td>${fechaHora(s.fecha)}</td><td><span class="mag"><i class="${semaforoIGP(s.mag)}"></i><b>${nf(s.mag, 1)}</b></span></td><td class="num">${esc(s.prof)} km</td>
-     <td><button class="enlace" type="button" data-i="${i}" title="${esc(s.ref)}">${esc(s.ref)}</button></td></tr>`).join("")}</table>`;
-  caja.onclick = e => {
-    const s = l[e.target.dataset?.i];
-    if (!s) return;
-    abrirPestana("mapa");
-    mapa.setView([s.lat, s.lon], 8);
-    L.popup().setLatLng([s.lat, s.lon]).setContent(globoSismo(s)).openOn(mapa);
-  };
-}
-
-function pintarSismos() {
-  const cuenta = {}, hoy = new Date();
-  for (let i = 11; i >= 0; i--) {
-    const d = new Date(hoy.getFullYear(), hoy.getMonth() - i, 1);
-    cuenta[`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`] = 0;
-  }
-  (D.bloques.sismos || []).forEach(s => { const k = s.fecha.slice(0, 7); if (k in cuenta) cuenta[k]++; });
-  grafico($("g-sismos"), { tipo: "columnas", titulo: "Sismos reportados por mes", dec: 0, unidad: "sismos",
-    sub: `${aFuente("IGP", D.estado.sismos.url)}. El mes en curso está incompleto.`,
-    puntos: Object.entries(cuenta).map(([k, v]) => [`${MESES[k.slice(5) - 1]} ${k.slice(2, 4)}`, v]) });
-  pintarTablaSismos();
-  const v = D.bloques.volcan, t = D.bloques.tsunami, CAT = { InformationBulletin: "informativo, sin alerta", Information: "informativo, sin alerta", Warning: "alerta", Advisory: "aviso", Watch: "vigilancia", Threat: "amenaza" };
-  $("otros-peligros").innerHTML = [
-    v && `${etiqueta(v.color, `Volcán ${v.volcan}: alerta ${v.color}`)} <a href="${enlaceSeguro(v.url)}" target="_blank" rel="noopener">Boletín ${esc(v.boletin)} del IGP</a>, ${fechaDia(v.fecha)}`,
-    t && `${etiqueta(null, "Tsunamis")} El último boletín del Pacífico es <a href="${enlaceSeguro(t.url)}" target="_blank" rel="noopener">${esc(CAT[t.categoria] || t.categoria)}</a>, ${fechaDia(t.fecha)}`
-  ].filter(Boolean).map(x => `<span>${x}</span>`).join("");
-}
-
-/* ------------------------------------------------------------ economía y sociedad */
-let eco = "coyuntura";
-
-function pintarEconomia() {
-  const { bis, inei, fmi, dolar, economia } = D.bloques;
-  if (eco === "coyuntura") {
-    const l = [];
-    if (bis) l.push(serieSimple(bis.cambio, dolar && { titulo: "Dólar, venta", cifra: `S/ ${nf(dolar.venta, 3)}`,
-      sub: `${aFuente("SUNAT", D.estado.dolar.url)}, ${dia(dolar.fecha)}. Gráfico: ${aFuente("BIS", bis.cambio.url)}, al ${esc(bis.cambio.puntos[bis.cambio.puntos.length - 1][0])}.` }));
-    if (inei) l.push(serieSimple(inei.inflacion), serieSimple(inei.pbi, { tipo: "columnas" }));
-    if (bis) l.push(serieSimple(bis.tasa));
-    if (fmi) {
-      const p = fmi.proyeccion, actual = p.puntos.find(x => x[0] === p.desde);
-      l.push(serieSimple(fmi.cobre, { cifra: `US$ ${nf(fmi.cobre.puntos[fmi.cobre.puntos.length - 1][1])}` }),
-        serieSimple(p, { desde: p.desde, cero: true, cifra: `${nf(actual[1], 1)} %`, sub: `% anual, proyección para ${esc(p.desde)}. Los años punteados son proyectados. ${aFuente("FMI", p.url)}.` }));
-    }
-    rejilla("g-economia", l);
-    $("economia-nota").textContent = "Señales económicas de corto plazo. Cada serie se renueva sola cuando la entidad publica un dato nuevo.";
-  } else {
-    rejilla("g-economia", Object.values(economia || {}).map(s => serieSimple(s)));
-    $("economia-nota").textContent = "Tendencias económicas de largo plazo. Datos anuales del Banco Mundial, desde el año 2000.";
-  }
-  document.querySelectorAll("[data-eco]").forEach(x => x.setAttribute("aria-pressed", x.dataset.eco === eco));
-}
-
-const pintarSociedad = () => rejilla("g-sociedad", Object.values(D.bloques.social || {}).map(s => serieSimple(s)));
+const caben = (el, alto, minimo) => !deslizable() && el.clientHeight > alto * 3 ? Math.floor(el.clientHeight / alto) : minimo;
 
 /* ------------------------------------------------------------ noticias */
-let tema = "Todos", desde = 0, porPagina = 12;
+let tema = "Todos", desde = 0, porPagina = 12, diaNoticia = "";
+const diaDe = n => new Date(n.fecha).toLocaleDateString("en-CA", { timeZone: LIMA });
 
 function iniciarNoticias() {
   const filtrar = () => { desde = 0; pintarNoticias(); };
   $("sel-fuente").onchange = $("txt-noticia").oninput = filtrar;
-  $("chips").onclick = e => { if (e.target.dataset.t) { tema = e.target.dataset.t; filtrar(); pintarPedn(); } };
+  $("chips").onclick = e => { const b = e.target.closest("[data-t]"); if (b) { tema = b.dataset.t; filtrar(); pintarPedn(); } };
+  $("dias-noticias").onclick = e => { const b = e.target.closest("[data-dia]"); if (b) { diaNoticia = diaNoticia === b.dataset.dia ? "" : b.dataset.dia; filtrar(); } };
   $("pag-antes").onclick = () => { desde = Math.max(0, desde - porPagina); pintarNoticias(); };
   $("pag-despues").onclick = () => { desde += porPagina; pintarNoticias(); };
 }
@@ -642,12 +453,17 @@ function iniciarNoticias() {
 function pintarNoticias() {
   const orden = ["Riesgos y clima", "Salud", "Ambiente y agro", "Economía", "Estado y planeamiento", "Internacional"];
   const temas = ["Todos", ...orden.filter(t => D.noticias.some(n => n.tema === t))];
-  $("chips").innerHTML = temas.map(t => `<button type="button" data-t="${esc(t)}" aria-pressed="${t === tema}">${esc(t)}</button>`).join("");
+  $("chips").innerHTML = temas.map(t => `<button type="button" data-t="${esc(t)}" aria-pressed="${t === tema}">${esc(t)} <small>${t === "Todos" ? D.noticias.length : D.noticias.filter(n => n.tema === t).length}</small></button>`).join("");
   const fu = $("sel-fuente").value;
   $("sel-fuente").innerHTML = '<option value="">Todas las fuentes</option>' + [...new Set(D.noticias.map(n => n.fuente))].sort()
     .map(f => `<option ${f === fu ? "selected" : ""}>${esc(f)}</option>`).join("");
   const q = sinTildes($("txt-noticia").value);
-  const l = D.noticias.filter(n => (tema === "Todos" || n.tema === tema) && (!fu || n.fuente === fu) && (!q || sinTildes(n.titulo).includes(q)));
+  const base = D.noticias.filter(n => (tema === "Todos" || n.tema === tema) && (!fu || n.fuente === fu) && (!q || sinTildes(n.titulo).includes(q)));
+  // titulares por día, de las últimas cuatro semanas: al tocar uno se ven solo los suyos
+  const cuantos = contar(base.map(diaDe)), dias = Array.from({ length: 28 }, (_, i) => new Date(Date.now() - (27 - i) * 864e5).toLocaleDateString("en-CA", { timeZone: LIMA })), tope = Math.max(...dias.map(d => cuantos[d] || 0), 1);
+  if (diaNoticia && !dias.includes(diaNoticia)) diaNoticia = "";
+  $("dias-noticias").innerHTML = dias.map((d, i) => `<button type="button" data-dia="${d}" aria-pressed="${d === diaNoticia}" title="${dia(d)}: ${plural(cuantos[d] || 0, "titular", "titulares")}" ${cuantos[d] ? "" : "disabled"}><b>${cuantos[d] || ""}</b><i style="--h:${(cuantos[d] || 0) / tope}"></i><span>${i === 27 ? "Hoy" : !i || d.endsWith("-01") ? dia(d) : +d.slice(8)}</span></button>`).join("");
+  const l = diaNoticia ? base.filter(n => diaDe(n) === diaNoticia) : base;
   porPagina = caben($("lista-noticias"), 42, 12);
   if (desde >= l.length) desde = 0;
   const hasta = Math.min(l.length, desde + porPagina);
@@ -667,6 +483,7 @@ const codigoON = n => `<i class="cod">ON ${n}</i>`;
 function pintarPedn() {
   const id = PESTANAS.find(p => !$(p).hidden), l = vinculosDe(id), nacionales = [...new Set(l.map(([o]) => o[0]))].sort();
   if (!id) return;
+  if (bloqueDe(id) === "prospectiva") return pintarContexto(id);
   const contar = (objetivos, uno, varios) => Object.keys(PEDN.on).map(n => [n, objetivos.filter(o => o === n).length]).filter(([, c]) => c)
     .map(([n, c]) => `<span title="${esc(PEDN.on[n][0])}">${codigoON(n)}<span class="nom">${esc(PEDN.on[n][0])}: </span>${c} ${c === 1 ? uno : varios}</span>`).join("");
   const texto = l.length ? nacionales.map(n => `<span>${codigoON(n)}<span class="nom">${esc(PEDN.on[n][0])}</span></span>` +
@@ -709,7 +526,11 @@ function matrizPedn() {
 }
 
 /* ------------------------------------------------------------ pestañas */
-const PESTANAS = ["resumen", "avisos", "mapa", "nino", "sismos", "economia", "sociedad", "noticias", "fuentes"];
+const BLOQUES = { vigilancia: ["resumen", "avisos", "mapa", "nino", "sismos", "economia", "sociedad", "noticias"],
+  prospectiva: ["panorama", "tendencias", "riesgos", "futuros", "publicaciones"] };
+const PESTANAS = [...Object.values(BLOQUES).flat(), "fuentes"];  // Fuentes sale en los dos bloques
+const bloqueDe = id => Object.keys(BLOQUES).find(b => BLOQUES[b].includes(id));
+const _ultima = { vigilancia: "resumen", prospectiva: "panorama" };
 
 /* Lo que depende del espacio disponible se recalcula al abrir la pestaña o cambiar el tamaño. */
 const AL_VER = {
@@ -718,14 +539,22 @@ const AL_VER = {
     if (mapa) return mapa.invalidateSize();
     iniciarMapa();
     try { const g = JSON.parse(localStorage.getItem("lugar")); if (g) elegirLugar(g.lat, g.lon); } catch { /* sin lugar guardado */ }
-  }
+  },
+  panorama: pintarPanorama, ...Object.fromEntries(Object.keys(SECCIONES).map(p => [p, () => explorar(p)]))
 };
 
-function abrirPestana(id) {
+/* La ruta es el nombre de la pestaña; en Prospectiva puede llevar además el código de una ficha: tendencias/m2. */
+function abrirPestana(ruta) {
+  let [id, cod] = ruta.split("/");
   if (!PESTANAS.includes(id)) id = "resumen";
+  if (cod && V[id]) V[id].ruta = decodeURIComponent(cod);
+  const bloque = document.body.dataset.bloque = bloqueDe(id) || document.body.dataset.bloque || "vigilancia";
+  if (id !== "fuentes") _ultima[bloque] = id;
+  document.querySelectorAll("button[data-bloque]").forEach(b => b.setAttribute("aria-pressed", b.dataset.bloque === bloque));
   for (const p of PESTANAS) {
     const activa = p === id, tab = $("tab-" + p);
     $(p).hidden = !activa;
+    tab.hidden = p !== "fuentes" && bloqueDe(p) !== bloque;
     tab.setAttribute("aria-selected", activa);
     tab.tabIndex = activa ? 0 : -1;
     if (activa) tab.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -742,14 +571,14 @@ function iniciarPestanas() {
   barra.onkeydown = e => {
     const paso = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
     if (!paso) return;
-    const i = PESTANAS.indexOf(document.activeElement.id.slice(4));
-    const sig = PESTANAS[(i + paso + PESTANAS.length) % PESTANAS.length];
+    const l = PESTANAS.filter(p => !$("tab-" + p).hidden), i = l.indexOf(document.activeElement.id.slice(4));
+    const sig = l[(i + paso + l.length) % l.length];
     abrirPestana(sig); $("tab-" + sig).focus();
   };
   document.addEventListener("click", e => {
-    const b = e.target.closest?.("[data-ir], [data-eco], [data-pedn]");
+    const b = e.target.closest?.("[data-ir], [data-pedn], button[data-bloque]");
+    if (b?.dataset.bloque) abrirPestana(_ultima[b.dataset.bloque]);
     if (b?.dataset.ir) { $("ventana").close(); if (b.dataset.tema) { tema = b.dataset.tema; desde = 0; } abrirPestana(b.dataset.ir); }
-    if (b?.dataset.eco) { eco = b.dataset.eco; pintarEconomia(); }
     if (b?.dataset.pedn !== undefined) fichaPedn(b.dataset.pedn);
   });
   $("ventana-cerrar").onclick = () => $("ventana").close();
@@ -765,7 +594,7 @@ function iniciarPestanas() {
 const LOCAL = ["localhost", "127.0.0.1"].includes(location.hostname);
 const haceCuanto = iso => {
   const min = Math.round((Date.now() - new Date(iso)) / 60000);
-  return min < 1 ? "hace menos de un minuto" : min < 60 ? `hace ${min} min` : min < 2880 ? `hace ${Math.round(min / 60)} h` : `hace ${Math.round(min / 1440)} días`;
+  return min < 1 ? "hace un momento" : min < 60 ? `hace ${min} min` : min < 2880 ? `hace ${Math.round(min / 60)} h` : `hace ${Math.round(min / 1440)} días`;
 };
 
 let _fuentes = "";
@@ -785,7 +614,7 @@ function pintarEstado() {
 
 /* Qué datos usa cada parte de la página. Cuando llegan nuevos solo se redibuja lo que cambió, para no interrumpir la lectura. */
 const PARTES = [
-  [pintarResumen, d => [d.senales, d.bloques.nino, d.bloques.inei, d.noticias]],
+  [pintarResumen, d => [d.senales, d.bloques.nino, d.bloques.zonas, d.bloques.rios, d.bloques.sismos, d.bloques.volcan, d.noticias]],
   [pintarAvisos, d => [d.bloques.avisos, d.bloques.zonas, d.bloques.rios]],
   [renovarMarcas, d => [d.bloques.sismos, d.bloques.incendios, d.bloques.rios, d.bloques.aeropuertos]],
   [() => lugar && elegirLugar(...lugar), d => [d.bloques.zonas, d.bloques.rios, d.bloques.sismos, d.bloques.incendios, d.bloques.aeropuertos]],
@@ -794,6 +623,8 @@ const PARTES = [
   [pintarEconomia, d => [d.bloques.bis, d.bloques.inei, d.bloques.fmi, d.bloques.dolar, d.bloques.economia]],
   [pintarSociedad, d => d.bloques.social],
   [pintarNoticias, d => d.noticias],
+  [pintarAfines, d => d.bloques.observatorio?.afines],
+  [() => { const p = BLOQUES.prospectiva.find(x => !$(x).hidden); if (p) AL_VER[p](); }, d => d.bloques.observatorio?.huella],
   [pintarPedn, d => [d.senales, d.noticias]]
 ];
 
@@ -917,7 +748,6 @@ async function refrescar() {
 }
 
 async function arrancar() {
-  $("prueba")?.toggleAttribute("hidden", LOCAL);
   try {
     D = await leerDatos();
   } catch {
@@ -929,7 +759,7 @@ async function arrancar() {
     if (location.protocol !== "file:") setTimeout(() => location.reload(), 10000);
     return;
   }
-  iniciarPestanas(); iniciarMagnitud(); iniciarUbicador(); iniciarNoticias(); panelInicial();
+  iniciarPestanas(); iniciarMagnitud(); iniciarUbicador(); iniciarNoticias(); iniciarProspectiva(); iniciarVigilancia(); panelInicial();
   pintarEstado(); pintar();
   abrirPestana(location.hash.slice(1));
   if (!LOCAL) refrescar();  // para lo que se pide directamente a cada entidad
