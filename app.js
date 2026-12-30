@@ -330,8 +330,15 @@ function panelInicial() {
     <p class="sub">Solo se envían a la NASA las coordenadas redondeadas a 1 km, para consultar la lluvia. El lugar queda guardado únicamente en este navegador.</p>`;
 }
 
+const cercaDelPeru = (lat, lon) => lat > -19 && lat < .5 && lon > -83 && lon < -68;  // el país y su mar
+
 async function elegirLugar(lat, lon, acercar) {
   lat = +(+lat).toFixed(2); lon = +(+lon).toFixed(2); lugar = [lat, lon];
+  if (!cercaDelPeru(lat, lon)) {
+    turno++; lugar = null; marcador?.remove(); contorno?.remove(); panelInicial();
+    $("panel-lugar").insertAdjacentHTML("afterbegin", "<p><b>Ese punto está fuera del Perú.</b> Elige uno dentro del país.</p>");
+    return;
+  }
   const mio = ++turno, ds = await cargarDistritos().catch(() => []);
   if (mio !== turno) return;
   const d = distritoDe(lat, lon, ds), z = D.bloques.zonas;
@@ -538,7 +545,7 @@ const AL_VER = {
   mapa() {
     if (mapa) return mapa.invalidateSize();
     iniciarMapa();
-    try { const g = JSON.parse(localStorage.getItem("lugar")); if (g) elegirLugar(g.lat, g.lon); } catch { /* sin lugar guardado */ }
+    try { const g = JSON.parse(localStorage.getItem("lugar")); if (g && cercaDelPeru(g.lat, g.lon)) elegirLugar(g.lat, g.lon); } catch { /* sin lugar guardado */ }
   },
   panorama: pintarPanorama, ...Object.fromEntries(Object.keys(SECCIONES).map(p => [p, () => explorar(p)]))
 };
