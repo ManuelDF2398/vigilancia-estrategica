@@ -104,7 +104,7 @@ jobs:
       - id: pagina
         uses: actions/deploy-pages@v5
 
-  # Llama a la siguiente corrida después de la espera fijada en Settings > Environments > «espera» (8 minutos), que no
+  # Llama a la siguiente corrida después de la espera fijada en Settings > Environments > «espera» (3 minutos), que no
   # ocupa ninguna máquina. Solo lo hace la corrida más reciente, para que nunca haya dos cadenas a la vez.
   siguiente:
     needs: [clave, publicar]
@@ -121,8 +121,8 @@ jobs:
         run: |
           creada=$(gh run view "$GITHUB_RUN_ID" --json createdAt --jq .createdAt)
           reciente=$(gh run list --workflow publicar.yml --limit 1 --json databaseId --jq '.[0].databaseId')
-          if [ $(( $(date +%s) - $(date -d "$creada" +%s) )) -lt 300 ]; then
-            echo "::error::El entorno «espera» no tiene su espera de 8 minutos; la cadena se detiene."; exit 1
+          if [ $(( $(date +%s) - $(date -d "$creada" +%s) )) -lt 180 ]; then
+            echo "::error::El entorno «espera» no tiene su espera de 3 minutos; la cadena se detiene."; exit 1
           elif [ "$reciente" = "$GITHUB_RUN_ID" ]; then
             gh workflow run publicar.yml --ref main
           fi
