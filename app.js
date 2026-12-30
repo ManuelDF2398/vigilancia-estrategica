@@ -871,7 +871,7 @@ async function refrescar() {
 }
 
 async function arrancar() {
-  $("prueba").hidden = LOCAL;
+  $("prueba")?.toggleAttribute("hidden", LOCAL);
   try {
     D = await leerDatos();
   } catch {
