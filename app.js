@@ -772,7 +772,7 @@ let _fuentes = "";
 function pintarEstado() {
   const l = Object.values(D.estado), fallos = l.filter(e => !e.ok).length;
   // en esta computadora se consulta cada 2 minutos; publicado en otro lugar, según su reloj
-  $("actualizado").classList.toggle("viejo", Date.now() - new Date(D.generado) > (LOCAL ? 15 : 180) * 60000);
+  $("actualizado").classList.toggle("viejo", Date.now() - new Date(D.generado) > (LOCAL ? 15 : 60) * 60000);
   $("actualizado").textContent = `Actualizado ${haceCuanto(D.generado)}` + (fallos ? `. ${fallos} ${fallos === 1 ? "fuente" : "fuentes"} sin responder` : "");
   const fuentes = l.map(e => `<div class="tarjeta"><a href="${enlaceSeguro(e.url)}" target="_blank" rel="noopener">${esc(e.nombre)}</a>
       <span class="sub">Dato: ${esc(e.dato || "sin datos")}</span>
@@ -802,16 +802,76 @@ function pintar(antes) {
 
 const leerDatos = () => pedir("datos/datos.json", { cache: "no-cache" });  // si no cambió, el servidor no lo vuelve a enviar
 
+/* SENAMHI no responde a los servidores de GitHub, pero su servicio de avisos sí atiende a los navegadores. Publicada en
+   internet, la página se los pide directamente cuando los datos no los traen al día. Los arma igual que recolectar.py
+   (avisos_senamhi y calcular_senales). */
+const SERVICIO_AVISOS = "https://servicios.senamhi.gob.pe/api/risks/weather-warnings";
+const SITIO_AVISOS = "https://observatorio.senamhi.gob.pe/avisos/avisos-meteorologicos";
+let _directo = null, _consultado = 0;
+
+async function pedirAvisos() {
+  const hoy = new Date().toLocaleDateString("en-CA", { timeZone: LIMA });
+  const fecha = s => `${s.slice(6, 10)}-${s.slice(3, 5)}-${s.slice(0, 2)}`, peso = { rojo: 0, naranja: 1, amarillo: 2 };
+  let actuales = (await pedir(SERVICIO_AVISOS)).data;
+  if (actuales.length < (_directo?.lista.length || 1)) {  // vacía sus tablas unos segundos cuando las renueva
+    await new Promise(r => setTimeout(r, 5000));
+    actuales = (await pedir(SERVICIO_AVISOS)).data;
+  }
+  const lista = actuales.filter(a => ["Vigente", "Emitido"].includes(a.status)).map(a => {
+    const t = a.title.trim().toLowerCase();
+    return { numero: a.number, titulo: t[0].toUpperCase() + t.slice(1), estado: a.status.toLowerCase(), nivel: COLOR[a.level.code],
+      emision: fecha(a.emissionDate), inicio: fecha(a.startDate), fin: fecha(a.endDate), url: `${SITIO_AVISOS}/${a.id}` };
+  }).filter(a => a.fin >= hoy)
+    .sort((a, b) => peso[a.nivel] - peso[b.nivel] || (a.estado !== "vigente") - (b.estado !== "vigente") || b.numero - a.numero);
+  if (lista.some(a => !a.nivel)) throw new Error("nivel desconocido");
+  let anios = _directo?.dia === hoy && JSON.stringify(_directo.lista) === JSON.stringify(lista) ? _directo.anios : null;
+  if (!anios) {
+    const cuentas = await Promise.all(Array.from({ length: hoy.slice(0, 4) - 2020 }, async (_, i) => {
+      const anio = 2021 + i, niveles = {}, cuenta = {};
+      for (const a of [...(await pedir(`${SERVICIO_AVISOS}/history?year=${anio}`)).data, ...actuales])
+        if (a.year === anio) niveles[a.number] = COLOR[a.level.code];
+      for (const n of Object.values(niveles)) cuenta[n] = (cuenta[n] || 0) + 1;
+      return [anio, cuenta];
+    }));
+    if (cuentas.slice(0, -1).some(([, c]) => !Object.keys(c).length)) throw new Error("SENAMHI está renovando sus datos");
+    anios = Object.fromEntries(cuentas.filter(([, c]) => Object.keys(c).length));
+  }
+  _directo = { dia: hoy, hora: new Date().toISOString(), lista, anios };
+}
+
+async function completarAvisos(d) {
+  const e = d.estado.avisos, edad = iso => (Date.now() - new Date(iso)) / 60000;
+  if (LOCAL || !e || e.ok && edad(e.actualizado) < 10) return d;
+  if (Date.now() - _consultado >= 5 * 60000) {
+    _consultado = Date.now();
+    try { await pedirAvisos(); } catch { _consultado -= 4 * 60000; /* reintenta en un minuto; quedan los datos publicados */ }
+  }
+  if (!_directo || edad(_directo.hora) > 1440) return d;
+  const { lista, anios, hora } = _directo, vigentes = lista.filter(a => a.estado === "vigente"), peor = vigentes[0];
+  const ultima = lista.map(a => a.emision).sort().pop();
+  d.bloques.avisos = { lista, anios };
+  d.estado.avisos = { ...e, ok: true, actualizado: hora, dato: ultima ? `${dia(ultima)} ${ultima.slice(0, 4)}` : "sin avisos en curso" };
+  const senal = { ir: "avisos", nivel: peor ? peor.nivel : null, estado: peor ? `Nivel ${peor.nivel}` : "Sin avisos vigentes",
+    cifra: String(vigentes.length), titulo: vigentes.length === 1 ? "Aviso meteorológico vigente" : "Avisos meteorológicos vigentes",
+    detalle: peor ? `${vigentes.filter(a => a.nivel === peor.nivel).length} de nivel ${peor.nivel}. ${peor.titulo.split(" (")[0]}: hasta el ${dia(peor.fin)}.`
+      : "SENAMHI no tiene avisos en curso.",
+    criterio: "Nivel que asigna SENAMHI a cada aviso: amarillo, naranja o rojo.", fuente: "SENAMHI", url: SITIO_AVISOS };
+  const i = d.senales.findIndex(s => s.ir === "avisos"), puesto = i < 0 ? d.senales.findLastIndex(s => s.ir === "nino") + 1 : i;
+  d.senales.splice(puesto, i >= 0 && d.senales[i].titulo.includes("meteorológico") ? 1 : 0, senal);
+  return d;
+}
+
 async function refrescar() {
   try {
-    const n = await leerDatos();
-    if (n.generado > D.generado) { const antes = D; D = n; pintar(antes); }
+    const n = await completarAvisos(await leerDatos());
+    if (n.generado > D.generado || !LOCAL && n.generado === D.generado) { const antes = D; D = n; pintar(antes); }
   } catch { /* se mantiene lo que hay, y la cabecera dice de cuándo es */ }
   pintarEstado();
   if (mapa) { listarCapas($("sel-capa").value); if (huellaCapa() !== _capa) ponerCapa(); }
 }
 
 async function arrancar() {
+  $("prueba").hidden = LOCAL;
   try {
     D = await leerDatos();
   } catch {
@@ -826,6 +886,7 @@ async function arrancar() {
   iniciarPestanas(); iniciarMagnitud(); iniciarUbicador(); iniciarNoticias(); panelInicial();
   pintarEstado(); pintar();
   abrirPestana(location.hash.slice(1));
+  if (!LOCAL) refrescar();  // para los avisos que se piden directamente a SENAMHI
   setInterval(refrescar, LOCAL ? 10000 : 60000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) refrescar(); });
 }

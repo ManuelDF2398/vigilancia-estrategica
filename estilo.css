@@ -29,6 +29,8 @@ header { display: flex; align-items: center; gap: 18px; background: var(--sup); 
 .logo { height: 50px; width: auto; display: block; }
 .titulo { border-left: 1px solid var(--borde); padding-left: 18px; }
 .titulo p { color: var(--tinta2); font-size: 13px; }
+.prueba { display: inline-block; margin-left: 6px; padding: 1px 9px; border: 1px solid var(--rojo); border-radius: 99px; color: var(--rojo-osc); font: 600 12px/1.45 "Segoe UI", sans-serif; vertical-align: 3px; white-space: nowrap; }
+.prueba[hidden] { display: none; }
 .acciones { margin-left: auto; display: flex; align-items: center; gap: 10px; }
 .acciones span { color: var(--tinta2); font-size: 12.5px; text-align: right; }
 
@@ -255,7 +257,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   main { overflow: auto; padding-inline: 14px; }
   main > section { height: auto; }
   header { flex-wrap: wrap; padding: 8px 14px; gap: 8px 12px; } .logo { height: 38px; } h1 { font-size: 19px; }
-  .titulo { padding-left: 12px; } .titulo p { display: none; }
+  .titulo { flex: 1; min-width: 0; padding-left: 12px; } .titulo p { display: none; } .prueba { margin-left: 0; font-size: 11px; }
   .acciones { margin-left: 0; width: 100%; } .acciones span { margin-right: auto; text-align: left; }
   .fila2, .fila3, .mapa-rejilla, .avisos-rejilla, .nino-rejilla { grid-template: none / minmax(0, 1fr); } #trimestre { grid-row: auto; }
   .senales { grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); } .sectores li { padding: 5px 0; }
