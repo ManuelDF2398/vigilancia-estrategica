@@ -56,7 +56,7 @@ function mapaMegas(vista, v, l) {
   const elegida = C.indice.get(v.cod), ver = new Set(l.map(f => f.cod));
   if (!vista.querySelector(".tira-megas")) vista.innerHTML = `<svg class="hilos" aria-hidden="true"></svg>
     <div class="tira-megas" role="group" aria-label="Megatendencias">${porCodigo(C.listas.f7).map(f => `<button type="button" data-mega="${esc(f.cod)}">
-      <span class="miniatura">${f.img ? `<img src="${esc(imagen(f.img))}" alt="">` : ""}<small></small></span><span>${esc(nombreCorto(f))}</span></button>`).join("")}</div>
+      <span class="miniatura">${f.img ? `<img src="${esc(f.foto || imagen(f.img))}" alt="">` : ""}<small></small></span><span>${esc(nombreCorto(f))}</span></button>`).join("")}</div>
     <div class="ramas"></div>`;
   const ramas = vista.querySelector(".ramas"), nueva = ramas.dataset.de !== v.mega;
   if (nueva) {
@@ -162,6 +162,8 @@ const _figuras = new Map();
    imágenes. Los de su propio servidor de gráficos solo se abren en su página: se cuenta cuántos son. */
 async function figurasDe(f) {
   if (!/^f\d+$/.test(f.lista)) return { l: [], fuera: 0 };
+  const suyos = (await copia("graficos", f.lista))[f.cod];
+  if (suyos) return { l: (suyos[0] || []).map(([numero, titulo, nota, marco, img]) => ({ numero, titulo, nota, marco, img })), fuera: suyos[1] || 0 };
   if (!_figuras.has(f.cod)) _figuras.set(f.cod, (async () => {
     const id = f.id || (await textoDirecto(f)).id;
     const { data } = await pedir(`${OBS}/api/v1/obs/gr/getgr4t3/${id}`, { signal: AbortSignal.timeout?.(12000) });

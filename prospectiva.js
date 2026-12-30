@@ -1,6 +1,6 @@
 /* Bloque Prospectiva: lo publicado en el Observatorio Nacional de Prospectiva de CEPLAN, ordenado. Los títulos, temas y
-   archivos vienen de datos/observatorio.json (lo genera recolectar.py). El texto de cada ficha se pide en directo al
-   Observatorio al abrirla, para mostrar siempre su última versión. Usa las funciones comunes de app.js. */
+   archivos vienen de datos/observatorio.json, y el texto y los gráficos de cada ficha, de datos/capas: los genera recolectar.py
+   en cada vuelta. Lo que falte en esa copia se pide en directo al Observatorio. Usa las funciones comunes de app.js. */
 "use strict";
 
 const OBS = "https://observatorio.ceplan.gob.pe";
@@ -343,7 +343,15 @@ function radar(vista, v, l) {
     <div class="clases">${Object.entries(CLASES_EVENTO).map(([c, [n, que]]) => `<button type="button" data-clase="${c}" aria-pressed="${v.clase === c}" title="${esc(que)}"><svg viewBox="-8 -8 16 16" aria-hidden="true">${FIGURA[c]}</svg>${n} <small>${cuantos("clase", c)}</small></button>`).join("")}</div>`;
 }
 
-/* ------------------------------------------------------------ ficha: datos del catálogo y texto en directo */
+/* ------------------------------------------------------------ ficha: datos del catálogo, texto y gráficos */
+const _copias = new Map();
+function copia(que, lista) {
+  const ruta = `datos/capas/${que}_${lista}.json?v=${C.huella}`;
+  if (!_copias.has(ruta)) _copias.set(ruta, pedir(ruta).catch(() => { _copias.delete(ruta); return {}; }));
+  return _copias.get(ruta);
+}
+const leerFicha = async f => (await copia("textos", f.lista))[f.cod] || textoDirecto(f);
+
 const _textos = new Map();
 function textoDirecto(f) {
   const n = f.cod.replace(/\D/g, ""), ruta = { publicaciones: `publ/get-one/${n}`, actualidad: `news/get-one/${f.id}`, encuentros: `news/get-one/${f.id}`, foros: `forosdelfuturo/get-one/${n}`,
@@ -384,14 +392,14 @@ async function pintarFicha(p, l) {
   caja.innerHTML = `<div class="cab"><p class="sub">${f.temas.map(t => C.temas.get(t)).filter(Boolean).map(t => `<span class="etiqueta-tema">${punto(t.color)}${esc(t.nombre)}</span>`).join(" ")}
         ${esc(k === "eventos" ? CLASES_EVENTO[f.clase][0] : SECCION[k].uno)}${f.ed ? `, edición ${horizonte(f.ed)}` : ""}${k === "eventos" && f.obj ? `, ON ${f.obj} ${esc(C.objetivos.get(f.obj))}` : ""}. ${esc([esEdicion(k) ? fechaLarga(f.fecha) : donde(f), f.pag && `${f.pag} páginas`].filter(Boolean).join(", "))}</p>${pasos}</div>
     <div class="titular"><div><h3>${esc(f.tit)}</h3>${medidas(f)}</div></div>
-    <div class="texto"><p class="sub">Leyendo la ficha en el Observatorio…</p></div>
+    <div class="texto"><p class="sub">Leyendo la ficha…</p></div>
     <button type="button" class="enlace" data-completo hidden>Leer completo</button>
     <div class="botones">${(f.arch || []).map(u => `<a class="boton principal" href="${enlaceSeguro(u)}" target="_blank" rel="noopener">${BAJAR}Descargar ${tipoArchivo(u) === "Excel" ? "datos en Excel" : tipoArchivo(u) || "archivo"}</a>`).join("")}
       ${informe ? `<a class="boton" href="${enlaceSeguro(informe)}" target="_blank" rel="noopener">${BAJAR}Informe ${horizonte(f.ed)}</a>` : ""}
       <a class="boton" data-observatorio href="${enlaceSeguro(enElObservatorio(f))}" target="_blank" rel="noopener">Ver en el Observatorio</a>
       <button type="button" class="enlace" data-copiar>Copiar enlace</button></div>`;
   caja.classList.remove("con-figura");
-  const [x, figuras] = await Promise.all([textoDirecto(f).catch(() => null), figurasDe(f)]);
+  const [x, figuras] = await Promise.all([leerFicha(f).catch(() => null), figurasDe(f)]);
   if (caja.dataset.cod !== clave) return;  // mientras llegaba, se eligió otra
   const texto = caja.querySelector(".texto"), foto = x && !figuras.l.length && (x.img || x.urlimg || f.img);
   if (figuras.l.length) {  // con gráficos no se pone la foto, para que quepan más grandes
@@ -436,7 +444,7 @@ async function pintarPanorama() {
     const archivos = Object.entries(C.listas).filter(([k]) => k in SECCION).reduce((s, [k]) => s + vigentes(k).filter(f => f.arch).length, 0);
     $("pan-lectura").innerHTML = `El ${aFuente("Observatorio Nacional de Prospectiva", OBS)} de CEPLAN reúne <b>${nf(fichas)} fichas</b> y <b>${nf(C.listas.publicaciones.length)} publicaciones</b>; <b>${nf(archivos)}</b> tienen un archivo para descargar.`;
     $("pan-mega").innerHTML = [...C.listas.f7].sort((a, b) => a.cod.localeCompare(b.cod, "es", { numeric: true })).map(f => `<button type="button" data-ficha="${esc(f.cod)}">
-      <span class="miniatura">${f.img ? `<img src="${esc(imagen(f.img))}" alt="">` : ""}</span><span>${esc(f.tit)}</span></button>`).join("");
+      <span class="miniatura">${f.img ? `<img src="${esc(f.foto || imagen(f.img))}" alt="">` : ""}</span><span>${esc(f.tit)}</span></button>`).join("");
     pintarTemas();
     caja.dataset.armada = C.huella;
   }
@@ -551,6 +559,12 @@ function iniciarProspectiva() {
     if (serie) leerSerie(e, serie);
     iniciarProspectiva.serie = serie; iniciarProspectiva.encima = !!f || !!serie;
   });
+  document.addEventListener("error", e => {  // una imagen del Observatorio que el navegador no pudo traer
+    const i = e.target;
+    if (i.tagName !== "IMG") return;
+    if (i.closest(".miniatura")) i.remove();
+    else if (i.closest(".lienzo-figura")) i.replaceWith(Object.assign(document.createElement("p"), { className: "sub", textContent: "Tu navegador no pudo traer esta imagen. Se ve en la página del Observatorio." }));
+  }, true);
   // búsqueda en todo el Observatorio
   const campo = $("pan-buscar"), caja = $("pan-resultados");
   campo.oninput = async () => {
