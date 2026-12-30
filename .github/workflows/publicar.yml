@@ -1,0 +1,106 @@
+# Va en el repositorio público «vigilancia-estrategica», en .github/workflows/. Consulta las fuentes y publica la página.
+# El código que las consulta está en un repositorio privado y se lee con la clave CLAVE_LECTURA, de solo lectura
+# (Settings > Secrets and variables > Actions). Mientras no exista, se publica la copia guardada en el público.
+name: Publicar la página
+
+on:
+  schedule:
+    # Cada 10 minutos. GitHub puede demorar algunas corridas.
+    - cron: "3-59/10 * * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md"]
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: publicar
+  cancel-in-progress: false
+
+jobs:
+  clave:
+    runs-on: ubuntu-latest
+    outputs:
+      hay: ${{ steps.ver.outputs.hay }}
+    steps:
+      - id: ver
+        name: Ver si existe la clave de lectura
+        env:
+          CLAVE: ${{ secrets.CLAVE_LECTURA }}
+        run: echo "hay=${CLAVE:+si}" >> "$GITHUB_OUTPUT"
+
+  publicar:
+    needs: clave
+    if: needs.clave.outputs.hay == 'si' || github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.pagina.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Traer el código del repositorio privado
+        if: needs.clave.outputs.hay == 'si'
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ github.repository_owner }}/vigilancia-estrategica-ceplan
+          token: ${{ secrets.CLAVE_LECTURA }}
+          path: codigo
+          persist-credentials: false
+      - if: needs.clave.outputs.hay == 'si'
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.x"
+      # Si una fuente no responde, se mantiene lo último que entregó.
+      - name: Recuperar los últimos datos buenos
+        id: previos
+        if: needs.clave.outputs.hay == 'si'
+        uses: actions/cache@v6
+        with:
+          path: |
+            codigo/web/datos/datos.json
+            codigo/web/datos/historial.csv
+            codigo/web/datos/capas
+          key: datos-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: datos-
+      - name: Consultar las fuentes
+        if: needs.clave.outputs.hay == 'si'
+        env:
+          PREVIOS: ${{ steps.previos.outputs.cache-matched-key }}
+        run: |
+          if [ -z "$PREVIOS" ]; then cp datos/historial.csv codigo/web/datos/; fi
+          python -X utf8 codigo/recolectar.py
+      - name: Mostrar el resultado en la página de la corrida
+        if: needs.clave.outputs.hay == 'si'
+        run: |
+          python -X utf8 - >> "$GITHUB_STEP_SUMMARY" <<'FIN'
+          import json
+          d = json.load(open("codigo/web/datos/datos.json", encoding="utf-8"))
+          fuentes = d["estado"].values()
+          print(f"## Respondieron {sum(f['ok'] for f in fuentes)} de {len(fuentes)} fuentes\n\nDatos del {d['generado']}.\n")
+          for f in fuentes:
+              if not f["ok"]:
+                  print(f"- Sin respuesta: {f['nombre']}. `{f['error']}`")
+          FIN
+      # Una vez al día, cuando el registro tiene una fecha nueva.
+      - name: Guardar el registro diario
+        if: needs.clave.outputs.hay == 'si'
+        run: |
+          fecha() { tail -n 1 "$1" | cut -d, -f1; }
+          if [ "$(fecha datos/historial.csv)" != "$(fecha codigo/web/datos/historial.csv)" ]; then
+            cp codigo/web/datos/historial.csv datos/historial.csv
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add datos/historial.csv
+            git commit -m "Registro diario"
+            git pull --rebase --quiet && git push || echo "Se guardará en la próxima corrida."
+          fi
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: ${{ needs.clave.outputs.hay == 'si' && 'codigo/web' || '.' }}
+      - id: pagina
+        uses: actions/deploy-pages@v5
